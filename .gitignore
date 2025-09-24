@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 虚拟环境
+venv/
+env/
+.env/
+.venv/
+
+# 日志文件
+*.log
+
+# 缓存
+.cache/
+.pytest_cache/
+.mypy_cache/
+
+# IDE配置
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# 操作系统
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# 测试报告
+htmlcov/
+.coverage
+.coverage.*
+
+# 构建输出
+build/
+dist/
+*.egg-info/
+
+# 项目结果目录
+results/
+
+# 本地配置文件
+local_settings.py
+
+# 大型数据文件
+data/*.csv.bak
+data/*.zip
+data/*.tar.gz
