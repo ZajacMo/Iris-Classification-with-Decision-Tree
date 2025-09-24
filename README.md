@@ -1,4 +1,4 @@
-# Iris Classification Project
+# Iris Classification with Decision Tree
 
 [中文 | README_CN.md](README_CN.md)
 

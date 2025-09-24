@@ -1,4 +1,4 @@
-# 鸢尾花分类项目
+# 决策树鸢尾花分类
 
 [English | README.md](README.md)
 
