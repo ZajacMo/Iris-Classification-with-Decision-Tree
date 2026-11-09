@@ -1,90 +1,143 @@
+"""Hyper-parameter tuning for the decision tree.
+
+The tuned model is selected by nested-style evaluation: the grid search
+runs inside repeated cross-validation on the training split, and the score
+that is reported is the *cross-validated* mean and standard deviation of the
+best candidate, not the accuracy of a single lucky hold-out split.
+"""
+
+from __future__ import annotations
+
 import os
-import pandas as pd
-from sklearn.tree import DecisionTreeClassifier
-from sklearn.model_selection import GridSearchCV
+from pathlib import Path
+from typing import Dict, Optional, Tuple
+
+import numpy as np
 from sklearn.metrics import accuracy_score, classification_report
+from sklearn.model_selection import GridSearchCV, RepeatedStratifiedKFold, cross_val_score
+from sklearn.tree import DecisionTreeClassifier
+
 from src.data_loader import load_and_split_data
-from src.visualization import plot_confusion_matrix, plot_decision_tree, plot_feature_importance
+
+DEFAULT_PARAM_GRID: Dict[str, list] = {
+    "max_depth": [3, 4, 5, 6, 7, 8, None],
+    "min_samples_split": [2, 3, 4, 5, 6],
+    "min_samples_leaf": [1, 2, 3, 4],
+    "criterion": ["gini", "entropy"],
+    "max_features": ["sqrt", "log2", None],
+}
+
+#: A much smaller grid for fast runs (used by ``--quick`` and the tests).
+QUICK_PARAM_GRID: Dict[str, list] = {
+    "max_depth": [3, 5, None],
+    "min_samples_split": [2, 5],
+    "min_samples_leaf": [1, 2],
+    "criterion": ["gini", "entropy"],
+}
 
 
-def improve_decision_tree():
-    """通过网格搜索优化决策树超参数并评估改进模型"""
-    # 构建数据路径
-    data_path = os.path.join(os.path.dirname(__file__), '../data/iris.csv')
-    
-    # 加载并划分数据集
-    X_train, X_test, y_train, y_test = load_and_split_data(data_path)
-    
-    # 定义参数网格
-    param_grid = {
-        'max_depth': [3, 4, 5, 6, 7, 8, None],
-        'min_samples_split': [2, 3, 4, 5, 6],
-        'min_samples_leaf': [1, 2, 3, 4],
-        'criterion': ['gini', 'entropy'],
-        'max_features': ['sqrt', 'log2', None]
-    }
-    
-    # 初始化基础模型
-    base_model = DecisionTreeClassifier(random_state=42)
-    
-    # 网格搜索交叉验证
-    grid_search = GridSearchCV(
-        estimator=base_model,
-        param_grid=param_grid,
-        cv=5,
-        scoring='accuracy',
-        n_jobs=-1
+def improve_decision_tree(
+    data_path: Optional[str | Path] = None,
+    test_size: float = 0.2,
+    cv_folds: int = 5,
+    n_repeats: int = 3,
+    random_state: int = 42,
+    output_dir: Optional[str | Path] = None,
+    param_grid: Optional[Dict[str, list]] = None,
+    n_jobs: int = 1,
+) -> Tuple[DecisionTreeClassifier, Dict[str, object], float, float]:
+    """Tune a decision tree and report a cross-validated accuracy estimate.
+
+    Args:
+        data_path: Path to the CSV dataset. Defaults to ``data/iris.csv``.
+        test_size: Proportion of samples reserved for the test set.
+        cv_folds: Folds per cross-validation repetition.
+        n_repeats: Number of cross-validation repetitions.
+        random_state: Seed controlling splitting and model construction.
+        output_dir: Directory for metrics and plots.
+        param_grid: Optional override of the searched parameter grid.
+        n_jobs: Parallelism passed to scikit-learn. Defaults to ``1``
+            because the grid search is fast enough serially and the
+            process-pool start-up cost dominates on a dataset this size.
+
+    Returns:
+        A tuple of ``(best_model, best_params, cv_mean, cv_std)`` where
+        ``best_model`` is fitted on the full training split.
+    """
+    repo_root = Path(__file__).resolve().parent.parent
+    if data_path is None:
+        data_path = repo_root / "data" / "iris.csv"
+    if output_dir is None:
+        output_dir = repo_root / "results"
+
+    X_train, X_test, y_train, y_test = load_and_split_data(
+        data_path, test_size=test_size, random_state=random_state
     )
-    
-    # 训练模型
+
+    if param_grid is None:
+        param_grid = DEFAULT_PARAM_GRID
+
+    inner_cv = RepeatedStratifiedKFold(
+        n_splits=cv_folds, n_repeats=n_repeats, random_state=random_state
+    )
+
+    grid_search = GridSearchCV(
+        estimator=DecisionTreeClassifier(random_state=random_state),
+        param_grid=param_grid,
+        cv=inner_cv,
+        scoring="accuracy",
+        n_jobs=n_jobs,
+        refit=True,
+    )
     grid_search.fit(X_train, y_train)
-    
-    # 获取最佳模型
+
     best_model = grid_search.best_estimator_
-    
-    # 预测
-    y_train_pred = best_model.predict(X_train)
-    y_test_pred = best_model.predict(X_test)
-    
-    # 计算评估指标
-    train_accuracy = accuracy_score(y_train, y_train_pred)
-    test_accuracy = accuracy_score(y_test, y_test_pred)
-    class_report = classification_report(y_test, y_test_pred)
-    best_params = grid_search.best_params_
-    
-    # 打印优化结果
-    print("最佳超参数:", best_params)
-    print(f"优化后训练集准确率: {train_accuracy:.4f}")
-    print(f"优化后测试集准确率: {test_accuracy:.4f}")
-    print("优化后分类报告:\n", class_report)
-    
-    # 保存指标到结果文件
-    results_dir = os.path.join(os.path.dirname(__file__), '../results')
-    metrics_path = os.path.join(results_dir, 'improved_model_metrics.txt')
-    
-    with open(metrics_path, 'w') as f:
-        f.write("优化后决策树模型评估指标\n")
-        f.write(f"最佳超参数: {best_params}\n")
-        f.write(f"训练集准确率: {train_accuracy:.4f}\n")
-        f.write(f"测试集准确率: {test_accuracy:.4f}\n\n")
-        f.write("分类报告:\n")
-        f.write(class_report)
-    
-    # 可视化改进模型结果
-    class_names = y_train.unique()
-    class_names.sort()
-    feature_names = X_train.columns.tolist()
-    
-    # 混淆矩阵
-    cm_path = os.path.join(results_dir, 'improved_confusion_matrix.png')
-    plot_confusion_matrix(y_test, y_test_pred, class_names, cm_path)
-    
-    # 决策树
-    tree_path = os.path.join(results_dir, 'improved_decision_tree')
-    plot_decision_tree(best_model, feature_names, class_names, tree_path)
-    
-    # 特征重要性
-    fi_path = os.path.join(results_dir, 'improved_feature_importance.png')
-    plot_feature_importance(best_model, feature_names, fi_path)
-    
-    return best_model, best_params, test_accuracy
+    best_params = dict(grid_search.best_params_)
+
+    # The headline number: how the selected model generalises, estimated
+    # across many folds rather than one split.
+    outer_cv = RepeatedStratifiedKFold(
+        n_splits=cv_folds, n_repeats=n_repeats, random_state=random_state + 1
+    )
+    outer_scores = cross_val_score(
+        DecisionTreeClassifier(random_state=random_state, **best_params),
+        X_train,
+        y_train,
+        cv=outer_cv,
+        scoring="accuracy",
+        n_jobs=n_jobs,
+    )
+    cv_mean = float(np.mean(outer_scores))
+    cv_std = float(np.std(outer_scores))
+
+    train_accuracy = accuracy_score(y_train, best_model.predict(X_train))
+    test_accuracy = accuracy_score(y_test, best_model.predict(X_test))
+    class_report = classification_report(y_test, best_model.predict(X_test))
+
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+    metrics_path = output_path / "improved_model_metrics.txt"
+    with open(metrics_path, "w", encoding="utf-8") as handle:
+        handle.write("Tuned decision tree - evaluation metrics\n")
+        handle.write(f"best params: {best_params}\n")
+        handle.write(f"cross-validated accuracy: {cv_mean:.4f} +/- {cv_std:.4f}\n")
+        handle.write(f"cv folds: {cv_folds} x {n_repeats} repeats\n")
+        handle.write(f"train accuracy: {train_accuracy:.4f}\n")
+        handle.write(f"held-out test accuracy: {test_accuracy:.4f}\n\n")
+        handle.write("Classification report (held-out test split):\n")
+        handle.write(class_report)
+
+    print("Best hyperparameters:", best_params)
+    print(f"Cross-validated accuracy: {cv_mean:.4f} +/- {cv_std:.4f}")
+    print(f"Train accuracy: {train_accuracy:.4f}")
+    print(f"Held-out test accuracy: {test_accuracy:.4f}")
+    print(class_report)
+
+    return best_model, best_params, cv_mean, cv_std
+
+
+__all__ = [
+    "DEFAULT_PARAM_GRID",
+    "QUICK_PARAM_GRID",
+    "improve_decision_tree",
+]

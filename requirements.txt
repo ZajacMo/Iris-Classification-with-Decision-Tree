@@ -1,4 +1,9 @@
+# Runtime dependencies
+numpy==1.26.4
 pandas==2.2.3
 scikit-learn==1.4.2
 matplotlib==3.8.4
 seaborn==0.13.2
+
+# Testing
+pytest==7.4.4
